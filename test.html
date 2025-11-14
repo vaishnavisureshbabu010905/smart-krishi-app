@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Streaming Chat Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .chat-container {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .message {
+            margin: 10px 0;
+            padding: 10px;
+            border-radius: 8px;
+        }
+        .user-message {
+            background: #007bff;
+            color: white;
+            margin-left: 20%;
+        }
+        .ai-message {
+            background: #e9ecef;
+            color: #333;
+            margin-right: 20%;
+        }
+        .input-area {
+            display: flex;
+            gap: 10px;
+            margin-top: 20px;
+        }
+        input[type="text"] {
+            flex: 1;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        button {
+            padding: 10px 20px;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .typing-indicator {
+            display: none;
+            color: #666;
+            font-style: italic;
+        }
+        .status {
+            margin-top: 10px;
+            padding: 5px;
+            font-size: 0.9em;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div class="chat-container">
+        <h1>Streaming Chat Test</h1>
+
+        <div id="messages"></div>
+        <div class="typing-indicator" id="typing">AI is typing...</div>
+
+        <div class="input-area">
+            <input type="text" id="messageInput" placeholder="Type your message..." />
+            <button id="sendBtn">Send</button>
+        </div>
+
+        <div class="status" id="status">Ready</div>
+    </div>
+
+    <script>
+        let currentSessionId = null;
+        let currentMessageDiv = null;
+
+        const messagesDiv = document.getElementById('messages');
+        const messageInput = document.getElementById('messageInput');
+        const sendBtn = document.getElementById('sendBtn');
+        const typingIndicator = document.getElementById('typing');
+        const statusDiv = document.getElementById('status');
+
+        // Add user message to chat
+        function addUserMessage(message) {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'message user-message';
+            messageDiv.textContent = message;
+            messagesDiv.appendChild(messageDiv);
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+        }
+
+        // Add AI message div (for streaming)
+        function createAIMessageDiv() {
+            currentMessageDiv = document.createElement('div');
+            currentMessageDiv.className = 'message ai-message';
+            currentMessageDiv.textContent = '';
+            messagesDiv.appendChild(currentMessageDiv);
+            return currentMessageDiv;
+        }
+
+        // Append text to current AI message
+        function appendToAIMessage(text) {
+            if (currentMessageDiv) {
+                currentMessageDiv.textContent += text;
+                messagesDiv.scrollTop = messagesDiv.scrollHeight;
+            }
+        }
+
+        // Send message with streaming
+        async function sendMessage() {
+            const message = messageInput.value.trim();
+            if (!message) return;
+
+            // Add user message
+            addUserMessage(message);
+            messageInput.value = '';
+
+            // Disable send button
+            sendBtn.disabled = true;
+            typingIndicator.style.display = 'block';
+            statusDiv.textContent = 'Sending...';
+
+            // Create AI message div
+            createAIMessageDiv();
+
+            try {
+                const response = await fetch('http://localhost:8000/api/v1/chat/stream', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        user_id: 'test_user_123',
+                        prompt: message,
+                        language: 'English',
+                        session_id: currentSessionId
+                    })
+                });
+
+                if (!response.ok) {
+                    throw new Error('Network response was not ok');
+                }
+
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder();
+
+                while (true) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+
+                    const chunk = decoder.decode(value);
+                    const lines = chunk.split('\n');
+
+                    for (const line of lines) {
+                        if (line.startsWith('data: ')) {
+                            try {
+                                const data = JSON.parse(line.slice(6));
+
+                                switch (data.type) {
+                                    case 'start':
+                                        currentSessionId = data.session_id;
+                                        statusDiv.textContent = 'Streaming...';
+                                        break;
+
+                                    case 'chunk':
+                                        appendToAIMessage(data.content);
+                                        break;
+
+                                    case 'complete':
+                                        statusDiv.textContent = `Complete - Session: ${data.session_id}`;
+                                        if (data.session_name) {
+                                            console.log('Session name:', data.session_name);
+                                        }
+                                        break;
+
+                                    case 'end':
+                                        statusDiv.textContent = 'Ready';
+                                        break;
+
+                                    case 'error':
+                                        statusDiv.textContent = `Error: ${data.message}`;
+                                        break;
+                                }
+                            } catch (e) {
+                                console.error('Failed to parse JSON:', e);
+                            }
+                        }
+                    }
+                }
+
+            } catch (error) {
+                console.error('Stream error:', error);
+                statusDiv.textContent = `Error: ${error.message}`;
+                if (currentMessageDiv) {
+                    currentMessageDiv.textContent = 'Error: Failed to get response';
+                }
+            } finally {
+                // Re-enable send button
+                sendBtn.disabled = false;
+                typingIndicator.style.display = 'none';
+                currentMessageDiv = null;
+            }
+        }
+
+        // Event listeners
+        sendBtn.addEventListener('click', sendMessage);
+        messageInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        });
+    </script>
+</body>
+</html>

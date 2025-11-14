@@ -1,0 +1,42 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Environment files
+../old/Backend_SIH/.env
+.env.*
+
+# Virtual environments
+venv/
+.venv/
+
+# Python packaging
+*.egg-info/
+dist/
+build/
+*.egg
+
+# VS Code settings
+.vscode/
+
+# Logs and databases
+*.log
+*.sqlite3
+
+# IDE-specific files
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# System files
+.DS_Store
+Thumbs.db
+
+# FastAPI uploads or media files (if any)
+uploads/
+media/
+
+# Others
+*.bak
+*.swp
